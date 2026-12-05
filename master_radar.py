@@ -382,13 +382,14 @@ try:
     else:
         msg += "<b>⚠️ Data Fetch Issue:</b> Temporary glitch. Macro/Scheme data niche dekhein.\n\n"
 
-    # === 2-STOCK SAFE COMBO LOGIC ===
+        # === 2-STOCK SAFE COMBO LOGIC ===
+        # === 2-STOCK SAFE COMBO LOGIC ===
     safe_combo = find_safe_combo(market_data[:5])
     
     if safe_combo:
         msg += "<b>🔥 TOP 2 SAFE COMBO (For ₹2000 Target):</b>\n\n"
         for r in safe_combo:
-            half_shares = max(1, r['Shares'] // 2)
+            half_shares = max(1, r['SharesForTarget'] // 2)
             half_loss = max(1, r['MaxLoss'] // 2)
             
             msg += f"📌 {r['Name']} @ ₹{r['Price']}\n"
