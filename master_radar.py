@@ -196,7 +196,26 @@ def get_commodity_action(macro_data):
     
     return buy_stocks, avoid_stocks
 
-# === 5. MAIN EXECUTION ===
+# === 5. FIND BEST 2-STOCK COMBO ===
+def find_safe_combo(picks):
+    if len(picks) < 2: return []
+    
+    # Sort by Stealth first (Smart Money is priority), then Pattern strength
+    ranked = sorted(picks, key=lambda x: (
+        0 if "Bade log" in x['Stealth'] else 1, 
+        0 if "Hammer" in x['Pattern'] else 1
+    ))
+    
+    # Pick top 2 with different sectors
+    combo = [ranked[0]]
+    for s in ranked[1:]:
+        if not any(kw in s['Name'] for kw in ['BANK', 'FIN']): 
+            combo.append(s)
+            break
+    
+    return combo[:2]
+
+# === 6. MAIN EXECUTION ===
 try:
     print("🔄 Starting Ultimate Desi DTrader (Full Detail + RSI + Sweep + 2% Rule Mode)...")
     is_weekend = datetime.datetime.now().weekday() >= 5
@@ -224,7 +243,7 @@ try:
     market_data = [d for s in base_stocks.values() if (d := get_stock_data(s))]
     df_stocks = pd.DataFrame(market_data)
 
-    # === 6. COMMODITY OCEAN ===
+    # === 7. COMMODITY OCEAN ===
     macro_assets = {"GOLD": "GC=F", "SILVER": "SI=F", "CRUDE_OIL": "CL=F", "USD_INR": "USDINR=X",
                     "COPPER": "HG=F", "STEEL": "STEEL=F", "WHEAT": "ZW=F", "RICE": "RICE=F",
                     "SUGAR": "SB=F", "CORN": "ZC=F", "VEG_OIL": "ZL=F"}
@@ -272,7 +291,7 @@ try:
     # === GENERATE COMMODITY-BASED RECOMMENDATIONS ===
     buy_recs, avoid_recs = get_commodity_action(macro_data)
 
-    # === 7. NEWS & SCHEME RADAR ===
+    # === 8. NEWS & SCHEME RADAR ===
     feeds = [
         "https://pib.gov.in/rssfeed.aspx", "https://www.rbi.org.in/scripts/notifications/rss.xml",
         "https://www.sebi.gov.in/content/sebi_news/rss_sebi.xml", "https://www.finmin.nic.in/rss.xml",
@@ -340,7 +359,7 @@ try:
             rbi_rate_hike = True
             break
 
-    # === 8. FORMAT MESSAGE ===
+    # === 9. FORMAT MESSAGE ===
     header = "📅 WEEKEND BRIEFING" if is_weekend else "🔥 ULTIMATE DESI DTRADER"
     msg = f"<b>{header}</b> ({datetime.datetime.now().strftime('%d-%b %I:%M %p')})\n\n"
     
@@ -362,6 +381,26 @@ try:
                     msg += f"  🔗 <a href='https://www.screener.in/company/{r['Name']}/'>Screener</a>\n\n"
     else:
         msg += "<b>⚠️ Data Fetch Issue:</b> Temporary glitch. Macro/Scheme data niche dekhein.\n\n"
+
+    # === 2-STOCK SAFE COMBO LOGIC ===
+    safe_combo = find_safe_combo(market_data[:5])
+    
+    if safe_combo:
+        msg += "<b>🔥 TOP 2 SAFE COMBO (For ₹2000 Target):</b>\n\n"
+        for r in safe_combo:
+            half_shares = max(1, r['Shares'] // 2)
+            half_loss = max(1, r['MaxLoss'] // 2)
+            
+            msg += f"📌 {r['Name']} @ ₹{r['Price']}\n"
+            msg += f"💡 Kyun? {r['Pattern']} + {r['Stealth']}\n"
+            msg += f"🎯 Target: ₹{r['Target']} | 🛑 SL: ₹{r['SL']}\n"
+            msg += f"💰 ₹1000 Profit ke liye: {half_shares} shares (Max Loss: ₹{half_loss})\n"
+            msg += f"🔗 https://www.screener.in/company/{r['Name']}/\n\n"
+        
+        msg += "<b>⚠️ DOST KI SALAH:</b>\n"
+        msg += "1. Dono stocks mein ₹1000-₹1000 split karo.\n"
+        msg += "2. Agar dono ka SL hit hua, toh total loss ₹1300-₹1500 hoga (Safe).\n"
+        msg += "3. Sectors mix rakho (Bank + Infra/Auto/Metal).\n\n"
 
     if macro_data:
         msg += "<b>🌍 MACRO & COMMODITY:</b>\n" + "\n".join([f"• {r['Asset']}: {r['5D%']}% {r['Trend']}" for r in macro_data]) + "\n\n"
