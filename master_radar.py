@@ -13,37 +13,56 @@ def send_telegram(msg):
     try:
         chunks = [msg[i:i+3800] for i in range(0, len(msg), 3800)]
         for i, chunk in enumerate(chunks):
-            text = chunk if len(chunks) == 1 else f"Part {i+1}/{len(chunks)}\n\n{chunk}"
+            text = chunk if len(chunks) == 1 else f"<b>Part {i+1}/{len(chunks)}</b>\n\n{chunk}"
             requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", 
-                          data={"chat_id": TG_CHAT, "text": text}, timeout=15)
+                          data={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML"}, timeout=15)
             time.sleep(1)
         print("✅ Message sent to Telegram")
     except Exception as e:
         print(f"❌ Telegram failed: {e}")
 
-# === 2. AFFORDABLE STOCK POOL (Under ₹1500) ===
-AFFORDABLE_POOL = [
-    "ZOMATO", "IRFC", "SUZLON", "NHPC", "TATAPOWER", "YESBANK", "PNB", "BANKBARODA", 
-    "CANBK", "UCOBANK", "ITC", "TATAMOTORS", "UPL", "RENUKA", "KRBL", "DALMIASUG", 
-    "GAIL", "ONGC", "OIL", "RATNAMANI", "APOLLOPIPE", "KEC", "BALRAMCHIN", "SENCO", 
-    "RAJESHEXPO", "KALYANKJIL", "MARICO", "PATANJALI", "VBL", "TATACONSUM", "DIXON", 
-    "KAYNES", "CGPOWER", "RVNL", "BEL", "M&M", "SBIN", "ICICIBANK", "HDFCBANK", "ACC", 
-    "JSWSTEEL", "TATASTEEL", "VEDL", "HINDALCO", "SAIL", "NMDC", "GODREJAGRO", "LTFOODS"
-]
+def get_sentiment(title):
+    pos = ["buy", "upgrade", "growth", "profit", "approval", "hike", "positive", "bullish", "surge", "gain", "won", "secured", "raises", "beat"]
+    neg = ["sell", "downgrade", "loss", "ban", "warning", "crash", "negative", "bearish", "fraud", "scam", "fall", "probe", "cut", "slump"]
+    t = title.lower()
+    score = sum(1 for w in pos if w in t) - sum(1 for w in neg if w in t)
+    return "🟢" if score > 0 else ("🔴" if score < 0 else "⚪")
 
-# === 3. STOCK DATA FETCHER (Yahoo Finance + Reasons + Sizing) ===
+# === 2. NEWS TO STOCK MAPPER (The "Connect the Dots" Logic) ===
+NEWS_STOCK_MAP = {
+    "rbi": ["HDFCBANK", "ICICIBANK", "SBIN"],
+    "repo": ["HDFCBANK", "ICICIBANK", "SBIN"],
+    "inflation": ["HDFCBANK", "ICICIBANK", "SBIN", "ITC"],
+    "pli": ["DIXON", "KAYNES", "TATAPOWER"],
+    "solar": ["TATAPOWER", "ADANIGREEN", "DIXON"],
+    "defence": ["HAL", "BEL"],
+    "order": ["HAL", "BEL", "LT", "RVNL"],
+    "tender": ["HAL", "BEL", "LT", "RVNL"],
+    "gati shakti": ["LT", "RVNL", "ACC"],
+    "infra": ["LT", "RVNL", "ACC", "TATASTEEL"],
+    "rail": ["RVNL", "LT"],
+    "fii": ["RELIANCE", "HDFCBANK", "ICICIBANK", "TCS"],
+    "dii": ["RELIANCE", "HDFCBANK", "ICICIBANK", "TCS"],
+    "bank": ["HDFCBANK", "ICICIBANK", "SBIN"],
+    "auto": ["TATAMOTORS", "M&M"],
+    "ev": ["TATAMOTORS", "M&M", "TATAPOWER"],
+    "oil": ["ONGC", "OIL", "GAIL", "RELIANCE"],
+    "crude": ["ONGC", "OIL", "GAIL", "RELIANCE", "ASIANPAINT", "MRF"],
+    "ai": ["TCS", "INFY"],
+    "tech": ["TCS", "INFY"],
+    "steel": ["TATASTEEL", "JSWSTEEL", "SAIL"],
+    "metal": ["TATASTEEL", "JSWSTEEL", "HINDALCO", "VEDL"]
+}
+
+# === 3. STOCK DATA FETCHER (Yahoo Finance + Reasons) ===
 def get_stock_data(symbol):
     try:
-        time.sleep(random.uniform(0.3, 0.8))
+        time.sleep(random.uniform(0.2, 0.5))
         df = yf.download(f"{symbol}.NS", period="6mo", progress=False)
         if df.empty or len(df) < 50: return None
         if isinstance(df.columns, pd.MultiIndex): df.columns = df.columns.get_level_values(0)
         
         cp = round(float(df['Close'].iloc[-1]), 2)
-        
-        # FILTER: Budget Friendly (Max ₹1500)
-        if cp > 1500: return None
-        
         sma20 = round(float(df['Close'].rolling(20).mean().iloc[-1]), 2)
         sma50 = round(float(df['Close'].rolling(50).mean().iloc[-1]), 2)
         
@@ -54,84 +73,140 @@ def get_stock_data(symbol):
         
         sig = "HOLD"
         if cp > sma20 > sma50: sig = "BUY"
-        elif cp < sma20: sig = "AVOID"
+        elif cp < sma20: sig = "SELL"
         
         curr = df.iloc[-1]
         body = abs(float(curr['Close']) - float(curr['Open']))
         rng = float(curr['High']) - float(curr['Low'])
-        pat = "Normal Price Action"
-        if rng > 0 and (body / rng) < 0.15: pat = "Market Confused (Doji)"
-        elif (min(float(curr['Open']), float(curr['Close'])) - float(curr['Low'])) > (2 * body): pat = "Gira tha, ab uthne wala (Hammer)"
+        pat = "Normal"
+        if rng > 0 and (body / rng) < 0.15: pat = "Doji (Confusion)"
+        elif (min(float(curr['Open']), float(curr['Close'])) - float(curr['Low'])) > (2 * body): pat = "Hammer (Reversal)"
         
-        # Smart Money Check
         avg_vol = df['Volume'].tail(10).mean()
         today_vol = df['Volume'].iloc[-1]
-        stealth = "Bade log chupchap khareed rahe hain" if today_vol > (avg_vol * 1.5) else "Normal activity"
+        stealth = "Smart Money" if today_vol > (avg_vol * 1.5) else "Normal"
         
-        # FILTER: Only show strong setups
-        if sig != "BUY" and pat == "Normal Price Action":
-            return None
-            
-        # Position Sizing for ₹2000 Target
+        # Position Sizing for ₹2000 Profit
         profit_per_share = tgt - cp
         risk_per_share = cp - sl
         shares_for_target = int(2000 / profit_per_share) if profit_per_share > 0 else 0
         max_loss = int(shares_for_target * risk_per_share) if shares_for_target > 0 else 0
         
-        # Reason Generator
-        reasons = []
-        if stealth == "Bade log chupchap khareed rahe hain": reasons.append("Smart Money Entry")
-        if "Hammer" in pat: reasons.append("Strong Reversal Pattern")
-        if sig == "BUY": reasons.append("Uptrend (SMA20/50 Cross)")
-        reason_text = " | ".join(reasons) if reasons else "Technical Breakout"
+        # Budget Tag
+        budget_tag = "💰 Budget Pick" if cp < 1500 else ""
         
         return {
-            "Name": symbol, "Price": cp, "Pattern": pat, "Stealth": stealth,
+            "Name": symbol, "Price": cp, "Signal": sig, "Pattern": pat, "Stealth": stealth,
             "SL": sl, "Target": tgt, "Shares": shares_for_target, "MaxLoss": max_loss,
-            "Reason": reason_text
+            "BudgetTag": budget_tag
         }
     except:
         return None
 
 # === 4. MAIN EXECUTION ===
 try:
-    print("🔄 Scanning Market Ocean for Affordable Gems...")
-    market_data = [d for s in AFFORDABLE_POOL if (d := get_stock_data(s))]
-    market_data.sort(key=lambda x: x['Price'])
-    top_picks = market_data[:5] # Top 5 best opportunities
+    print("🔄 Starting Ultimate Desi DTrader (News-Mapped Version)...")
     
-    msg = "🌊 SAMUNDAR SE NIKLE HAIN YE HEERE (Saste aur Strong)\n\n"
-    msg += "Note: Sirf wo shares jo ₹1500 se kam hain aur jinke upar jaane ke chances hain.\n\n"
+    # Watchlist
+    base_stocks = [
+        "TATASTEEL", "JSWSTEEL", "ACC", "HDFCBANK", "ICICIBANK", "SBIN",
+        "TATAPOWER", "ADANIGREEN", "HAL", "BEL", "LT", "RVNL",
+        "M&M", "KAYNES", "DIXON", "RELIANCE", "TCS",
+        "HINDALCO", "VEDL", "TITAN", "SAIL", "NMDC", "TATAMOTORS",
+        "APOLLOPIPE", "RATNAMANI", "ONGC", "OIL", "GAIL",
+        "ASIANPAINT", "MRF", "APOLLOTYRE", "INDIGO", "HINDUNILVR",
+        "MARICO", "NESTLEIND", "BRITANNIA", "DALMIASUG", "RENUKA", "UPL",
+        "KRBL", "LTFOODS", "DABUR", "SENCO", "RAJESHEXPO", "PATANJALI",
+        "GODREJAGRO", "BALRAMCHIN", "KALYANKJIL", "ZOMATO", "IRFC", "SUZLON"
+    ]
     
-    if not top_picks:
-        msg += "⚠️ Aaj koi strong sasta mauka nahi mila.\nMarket thoda weak hai. Cash bacha kar rakho.\n\n"
-    else:
-        for r in top_picks:
-            msg += f"🔥 {r['Name']} (Price: ₹{r['Price']})\n"
-            msg += f"💡 Kyun? {r['Reason']}\n"
-            msg += f"🎯 Target: ₹{r['Target']} | 🛑 Stop Loss: ₹{r['SL']}\n"
-            msg += f"💰 ₹2000 Profit ke liye: {r['Shares']} shares lo.\n"
-            msg += f"⚠️ Max Nuksan: ₹{r['MaxLoss']}\n"
-            msg += f"🔗 Screener: https://www.screener.in/company/{r['Name']}/\n\n"
+    market_data = [d for s in base_stocks if (d := get_stock_data(s))]
+    
+    # Separate Affordable vs Large Cap for better display
+    affordable = [d for d in market_data if d['Price'] < 1500]
+    large_cap = [d for d in market_data if d['Price'] >= 1500]
+    
+    # Sort by Signal Strength (BUY first)
+    affordable.sort(key=lambda x: (0 if x['Signal'] == 'BUY' else 1, x['Price']))
+    large_cap.sort(key=lambda x: (0 if x['Signal'] == 'BUY' else 1, x['Price']))
+    
+    msg = f"<b>🔥 ULTIMATE DESI DTRADER</b> ({datetime.datetime.now().strftime('%d-%b %I:%M %p')})\n\n"
+    
+    # --- STOCKS SECTION ---
+    msg += "<b>🟢 BUY/ADD (Chadhta Suraj):</b>\n"
+    count = 0
+    for r in affordable[:5] + large_cap[:3]: # Top 5 cheap + Top 3 large
+        if r['Signal'] == 'BUY':
+            msg += f"• <b>{r['Name']}</b> @ ₹{r['Price']} | {r['Pattern']} | {r['Stealth']} {r['BudgetTag']}\n"
+            msg += f"  🎯 T: ₹{r['Target']} | 🛑 SL: ₹{r['SL']} | 📦 For ₹2k Profit: {r['Shares']} Shares (Max Loss: ₹{r['MaxLoss']})\n"
+            msg += f"  🔗 <a href='https://www.screener.in/company/{r['Name']}/'>Screener</a>\n\n"
+            count += 1
+    if count == 0: msg += "  (No strong BUY signals today. Wait for setup.)\n\n"
 
-    # === 5. COMMODITY OCEAN (Silver, Steel, Agri, Crude) ===
-    macro_assets = {
-        "GOLD": "GC=F", "SILVER": "SI=F", "CRUDE_OIL": "CL=F", "USD_INR": "USDINR=X",
-        "STEEL": "STEEL=F", "WHEAT": "ZW=F", "SUGAR": "SB=F", "CORN": "ZC=F", "VEG_OIL": "ZL=F"
-    }
-    
-    COMMODITY_MAP = {
-        "SILVER_UP": ["HINDALCO", "VEDL", "TATASTEEL"],
-        "STEEL_UP": ["TATASTEEL", "JSWSTEEL", "SAIL", "NMDC"],
-        "CRUDE_OIL_UP": ["ONGC", "OIL", "GAIL"],
-        "CRUDE_OIL_DOWN": ["ASIANPAINT", "MRF", "APOLLOTYRE", "INDIGO"],
-        "VEG_OIL_UP": ["PATANJALI", "ADANIWILMAR", "GODREJAGRO"],
-        "SUGAR_CORN_UP": ["BALRAMCHIN", "DALMIASUG", "RENUKA", "UPL"],
-        "RICE_WHEAT_UP": ["KRBL", "LTFOODS", "ITC", "DABUR"]
-    }
+    msg += "<b>🔴 SELL/AVOID:</b>\n"
+    count = 0
+    for r in affordable[:3] + large_cap[:3]:
+        if r['Signal'] == 'SELL':
+            msg += f"• <b>{r['Name']}</b> @ ₹{r['Price']} | {r['Pattern']}\n"
+            msg += f"  🛑 SL: ₹{r['SL']} | 📦 For ₹2k Profit: {r['Shares']} Shares\n\n"
+            count += 1
+    if count == 0: msg += "  (No strong SELL signals.)\n\n"
 
+    # --- NEWS & SCHEME RADAR (WITH MAPPING) ---
+    feeds = [
+        "https://pib.gov.in/rssfeed.aspx", "https://www.rbi.org.in/scripts/notifications/rss.xml",
+        "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
+        "https://news.google.com/rss/search?q=India+Budget+OR+PLI+Scheme+OR+Capex+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
+        "https://news.google.com/rss/search?q=RBI+Repo+Rate+OR+Inflation+Data+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
+        "https://news.google.com/rss/search?q=Defence+Tender+OR+HAL+Order+OR+BEL+Contract+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
+        "https://news.google.com/rss/search?q=FII+DII+Data+OR+Foreign+Investment+India+when:1d&hl=en-IN&gl=IN&ceid=IN:en"
+    ]
+    
+    news_alerts, policy_alerts, scheme_alerts, inst_alerts = [], [], [], []
+    
+    def fetch_feed(u):
+        try: return feedparser.parse(u).entries[:3]
+        except: return []
+
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        results = list(ex.map(fetch_feed, feeds))
+
+    for entries in results:
+        for e in entries:
+            t = e.title.lower()
+            sent = get_sentiment(e.title)
+            
+            # Find related stocks
+            related = []
+            for keyword, stocks in NEWS_STOCK_MAP.items():
+                if keyword in t:
+                    related.extend(stocks)
+            related = list(set(related))[:4] # Max 4 stocks
+            stock_text = f"👉 <b>Watch:</b> {', '.join(related)}" if related else ""
+            
+            # Categorize
+            if "fii" in t or "dii" in t:
+                inst_alerts.append(f"🔵 {sent} {e.title}\n   {stock_text}")
+            elif "rbi" in t or "repo" in t or "sebi" in t:
+                policy_alerts.append(f"🏛️ {sent} {e.title}\n   {stock_text}")
+            elif "pli" in t or "solar" in t or "gati" in t or "scheme" in t:
+                scheme_alerts.append(f"🇮🇳 {sent} {e.title}\n   {stock_text}")
+            else:
+                news_alerts.append(f"📰 {sent} {e.title}\n   {stock_text}")
+
+    # --- FORMAT NEWS SECTIONS ---
+    if scheme_alerts:
+        msg += "<b>🇮🇳 GOVT SCHEMES:</b>\n" + "\n".join(scheme_alerts[:3]) + "\n\n"
+    if policy_alerts:
+        msg += "<b>🏛️ POLICY:</b>\n" + "\n".join(policy_alerts[:3]) + "\n\n"
+    if news_alerts:
+        msg += "<b>📰 NEWS:</b>\n" + "\n".join(news_alerts[:4]) + "\n\n"
+    if inst_alerts:
+        msg += "<b>🔵 FII/DII:</b>\n" + "\n".join(inst_alerts[:3]) + "\n\n"
+
+    # --- COMMODITY OCEAN ---
+    macro_assets = {"GOLD": "GC=F", "SILVER": "SI=F", "CRUDE_OIL": "CL=F", "USD_INR": "USDINR=X", "STEEL": "STEEL=F"}
     macro_msg = ""
-    impact_lines = []
     for name, ticker in macro_assets.items():
         try:
             hist = yf.download(ticker, period="1mo", progress=False)["Close"]
@@ -139,78 +214,12 @@ try:
             mom = ((float(cl.iloc[-1]) / float(cl.iloc[-5])) - 1) * 100
             trend = "📈 UP" if mom > 0 else "📉 DOWN"
             macro_msg += f"• {name}: {round(mom, 1)}% {trend}\n"
-            
-            key = None
-            if name == "CRUDE_OIL": key = "CRUDE_OIL_UP" if mom > 3 else ("CRUDE_OIL_DOWN" if mom < -3 else None)
-            elif name == "VEG_OIL": key = "VEG_OIL_UP" if mom > 1.5 else None
-            elif name in ["SUGAR", "CORN"]: key = "SUGAR_CORN_UP" if mom > 1.5 else None
-            elif name in ["WHEAT", "RICE"]: key = "RICE_WHEAT_UP" if mom > 1.5 else None
-            elif name == "SILVER": key = "SILVER_UP" if mom > 2 else None
-            elif name == "STEEL": key = "STEEL_UP" if mom > 2 else None
-            
-            if key and key in COMMODITY_MAP:
-                label = key.replace("_UP", " BADH RAHA HAI").replace("_DOWN", " GIR RAHA HAI").replace("_", " ")
-                impact_lines.append(f"🌊 {label} ({round(mom,1)}%) → {', '.join(COMMODITY_MAP[key])}")
         except: pass
-
+    
     if macro_msg:
-        msg += "🌍 GLOBAL CUES:\n" + macro_msg + "\n"
-    if impact_lines:
-        msg += "🌊 COMMODITY IMPACT:\n" + "\n".join(impact_lines) + "\n\n"
+        msg += "<b>🌍 MACRO & COMMODITY:</b>\n" + macro_msg + "\n"
 
-    # === 6. NEWS & SCHEME RADAR (Including NAUKRI/HIRING TRACKER) ===
-    feeds = [
-        "https://pib.gov.in/rssfeed.aspx", "https://www.rbi.org.in/scripts/notifications/rss.xml",
-        "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
-        "https://www.livemint.com/rss/politics", "https://www.business-standard.com/rss/policy-10233.rss",
-        # === NAUKRI/HIRING & PROFIT TRACKER ADDED HERE ===
-        "https://news.google.com/rss/search?q=quarterly+results+OR+net+profit+OR+hiring+OR+layoffs+OR+expansion+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-        "https://news.google.com/rss/search?q=company+expansion+OR+new+plant+OR+capacity+increase+when:3d&hl=en-IN&gl=IN&ceid=IN:en",
-        # === END OF NEW FEEDS ===
-        "https://news.google.com/rss/search?q=India+Budget+OR+PLI+Scheme+OR+Capex+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-        "https://news.google.com/rss/search?q=Defence+Tender+OR+HAL+Order+OR+BEL+Contract+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
-        "https://news.google.com/rss/search?q=FII+DII+Data+OR+Foreign+Investment+India+when:1d&hl=en-IN&gl=IN&ceid=IN:en"
-    ]
-    
-    news_alerts, scheme_alerts, hiring_alerts = [], [], []
-    SCHEME_MAP = {"PLI": ["DIXON", "KAYNES"], "Make in India": ["HAL", "BEL"], "Solar": ["TATAPOWER", "ADANIGREEN"]}
-    
-    def fetch_feed(u):
-        try: return feedparser.parse(u).entries[:2]
-        except: return []
-
-    with ThreadPoolExecutor(max_workers=10) as ex: 
-        results = list(ex.map(fetch_feed, feeds))
-
-    for entries in results:
-        for e in entries:
-            t = e.title.lower()
-            
-            # === HIRING & PROFIT DETECTOR LOGIC ===
-            if any(kw in t for kw in ["hiring", "layoffs", "quarterly results", "net profit", "expansion"]):
-                if "layoff" in t or "loss" in t or "profit fall" in t:
-                    hiring_alerts.append(f"🔴 BEARISH (Trouble): {e.title[:60]}...")
-                elif "hiring" in t or "profit rise" in t or "expansion" in t or "results beat" in t:
-                    hiring_alerts.append(f"🟢 BULLISH (Growth): {e.title[:60]}...")
-            # === END OF HIRING LOGIC ===
-
-            for sch, stkl in SCHEME_MAP.items():
-                if sch.lower() in t:
-                    scheme_alerts.append(f"🇮🇳 {sch} Scheme News: {e.title[:50]}...")
-                    break
-            if any(kw in t for kw in ["fii", "dii", "foreign investment"]):
-                news_alerts.append(f"🔵 FII/DII: {e.title[:50]}...")
-            elif any(kw in t for kw in ["rbi", "sebi", "budget"]):
-                news_alerts.append(f"🏛️ Policy: {e.title[:50]}...")
-
-    if hiring_alerts: msg += "💼 HIRING & PROFITS:\n" + "\n".join(list(set(hiring_alerts))[:3]) + "\n\n"
-    if scheme_alerts: msg += "🇮🇳 GOVT SCHEMES:\n" + "\n".join(list(set(scheme_alerts))[:3]) + "\n\n"
-    if news_alerts: msg += "📰 LIVE NEWS:\n" + "\n".join(list(set(news_alerts))[:4]) + "\n\n"
-
-    msg += "💡 DOST KI SALAH:\n"
-    msg += "1. Max ₹10,000 ek trade mein lagana.\n"
-    msg += "2. Angel One mein SL-M (Stop Loss Market) zaroor lagana.\n"
-    msg += "3. Hope trading nahi, rule follow karna!"
+    msg += "<b>💡 RULE:</b> Sirf CNC Delivery. Max ₹10k/trade. SL-M Mandatory. No Hope Trading."
     
     send_telegram(msg)
     print("✅ Done! Message sent.")
