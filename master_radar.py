@@ -46,7 +46,7 @@ def get_screener_data(symbol):
     except:
         return {"Promoter": "N/A", "Debt_Eq": "N/A"}
 
-# === 3. YAHOO FINANCE DATA FETCHER (RSI + Sweep + 2% Rule + 100% NSE Block Bypass) ===
+# === 3. YAHOO FINANCE DATA FETCHER (RSI + Sweep + 2% Rule) ===
 def get_stock_data(symbol):
     try:
         time.sleep(random.uniform(0.3, 0.8))
@@ -68,7 +68,7 @@ def get_stock_data(symbol):
         
         # ⛔ RSI NO TRADE ZONE: 45-55 = Sideways Market
         if 45 <= current_rsi <= 55:
-            return None  # Trade SKIP karo, market soya hua hai
+            return None
         
         tr = abs(df['High'] - df['Low']).tail(14).mean()
         atr = float(tr) if not pd.isna(tr) else cp * 0.02
@@ -98,10 +98,8 @@ def get_stock_data(symbol):
         prev_high = float(df['High'].iloc[-2]) if len(df) >= 2 else cp
         
         sweep_alert = ""
-        # Bullish Sweep: Price ne pichla low toda, par close wapas upar + High Volume
         if curr_low < prev_low and curr_close > prev_low and today_vol > (avg_vol * 1.5):
             sweep_alert = "🧹 SM Swept Liquidity (Bullish Trap)"
-        # Bearish Sweep: Price ne pichla high toda, par close wapas neeche + High Volume
         elif curr_high > prev_high and curr_close < prev_high and today_vol > (avg_vol * 1.5):
             sweep_alert = "🧹 SM Swept Liquidity (Bearish Trap)"
         
@@ -112,8 +110,8 @@ def get_stock_data(symbol):
             else: wr = "58% (Trend Follow)"
         
         # === 2% RULE RISK MANAGER ===
-        capital = 50000  # Tera total capital
-        max_risk_per_trade = capital * 0.02  # 2% = ₹1,000
+        capital = 50000
+        max_risk_per_trade = capital * 0.02
         
         risk_per_share = cp - sl 
         if risk_per_share > 0:
@@ -121,12 +119,10 @@ def get_stock_data(symbol):
         else:
             shares_2pct = 0
         
-        # Total investment check (Max 20% of capital per trade = ₹10,000)
         max_investment = 10000 
         if (shares_2pct * cp) > max_investment:
             shares_2pct = int(max_investment / cp)
         
-        # Position Sizing for ₹2000 Target (Original)
         profit_per_share = tgt - cp
         risk_per_share_orig = cp - sl
         shares_for_target = int(2000 / profit_per_share) if profit_per_share > 0 else 0
@@ -134,7 +130,6 @@ def get_stock_data(symbol):
         
         scr = get_screener_data(symbol)
         
-        # RSI Status for message
         if current_rsi > 55: rsi_status = "✅ (Tezi hai, BUY safe)"
         elif current_rsi < 45: rsi_status = "⚠️ (Mandi hai, AVOID)"
         else: rsi_status = "⛔ (Sideways, NO TRADE)"
@@ -149,7 +144,59 @@ def get_stock_data(symbol):
     except Exception:
         return None
 
-# === 4. MAIN EXECUTION ===
+# === 4. COMMODITY-TO-STOCK ACTION MAPPER ===
+def get_commodity_action(macro_data):
+    buy_stocks = []
+    avoid_stocks = []
+    
+    for asset in macro_data:
+        name = asset['Asset']
+        change = asset['5D%']
+        
+        if name == "GOLD" and change > 2:
+            buy_stocks.append(("Rajesh Export", "RAJESHEXPO", f"Gold +{change}% UP"))
+            buy_stocks.append(("Senco", "SENCO", f"Gold +{change}% UP"))
+            buy_stocks.append(("Titan", "TITAN", f"Gold +{change}% UP (Expensive)"))
+        
+        if name == "SILVER" and change > 2:
+            buy_stocks.append(("Tata Steel", "TATASTEEL", f"Silver +{change}% UP"))
+            buy_stocks.append(("Vedanta", "VEDL", f"Silver +{change}% UP"))
+            buy_stocks.append(("Hindalco", "HINDALCO", f"Silver +{change}% UP"))
+        
+        if name == "COPPER" and change > 2:
+            buy_stocks.append(("Hindalco", "HINDALCO", f"Copper +{change}% UP"))
+            buy_stocks.append(("Vedanta", "VEDL", f"Copper +{change}% UP"))
+        
+        if name == "CRUDE_OIL" and change > 2:
+            avoid_stocks.append(("Asian Paints", "ASIANPAINT", f"Crude +{change}% UP (Cost badhega)"))
+            avoid_stocks.append(("IndiGo", "INDIGO", f"Crude +{change}% UP (Fuel mehnga)"))
+            avoid_stocks.append(("MRF", "MRF", f"Crude +{change}% UP"))
+        elif name == "CRUDE_OIL" and change < -2:
+            buy_stocks.append(("Asian Paints", "ASIANPAINT", f"Crude {change}% DOWN (Cost kam)"))
+            buy_stocks.append(("IndiGo", "INDIGO", f"Crude {change}% DOWN"))
+        
+        if name == "SUGAR" and change < -2:
+            avoid_stocks.append(("Balrampur Chini", "BALRAMCHIN", f"Sugar {change}% DOWN"))
+            avoid_stocks.append(("Dalmia Sugar", "DALMIASUG", f"Sugar {change}% DOWN"))
+            avoid_stocks.append(("Renuka", "RENUKA", f"Sugar {change}% DOWN"))
+        elif name == "SUGAR" and change > 2:
+            buy_stocks.append(("Balrampur Chini", "BALRAMCHIN", f"Sugar +{change}% UP"))
+        
+        if name == "WHEAT" and change < -1:
+            avoid_stocks.append(("KRBL", "KRBL", f"Wheat {change}% DOWN"))
+            avoid_stocks.append(("LT Foods", "LTFOODS", f"Wheat {change}% DOWN"))
+        
+        if name == "VEG_OIL" and change > 1:
+            buy_stocks.append(("Patanjali", "PATANJALI", f"Veg Oil +{change}% UP"))
+            buy_stocks.append(("Godrej Agro", "GODREJAGRO", f"Veg Oil +{change}% UP"))
+        
+        if name == "USD_INR" and change > 0.5:
+            buy_stocks.append(("TCS", "TCS", f"Rupee kamzor, IT exports profitable"))
+            buy_stocks.append(("Infosys", "INFY", f"Rupee kamzor, dollar kamai badhegi"))
+    
+    return buy_stocks, avoid_stocks
+
+# === 5. MAIN EXECUTION ===
 try:
     print("🔄 Starting Ultimate Desi DTrader (Full Detail + RSI + Sweep + 2% Rule Mode)...")
     is_weekend = datetime.datetime.now().weekday() >= 5
@@ -177,7 +224,7 @@ try:
     market_data = [d for s in base_stocks.values() if (d := get_stock_data(s))]
     df_stocks = pd.DataFrame(market_data)
 
-    # === 5. COMMODITY OCEAN ===
+    # === 6. COMMODITY OCEAN ===
     macro_assets = {"GOLD": "GC=F", "SILVER": "SI=F", "CRUDE_OIL": "CL=F", "USD_INR": "USDINR=X",
                     "COPPER": "HG=F", "STEEL": "STEEL=F", "WHEAT": "ZW=F", "RICE": "RICE=F",
                     "SUGAR": "SB=F", "CORN": "ZC=F", "VEG_OIL": "ZL=F"}
@@ -222,7 +269,10 @@ try:
                     impact_lines.append(f"🌊 *{label} ({round(mom,1)}%)* → {' | '.join(recs)}")
         except: pass
 
-    # === 6. NEWS & SCHEME RADAR (Including Naukri/Hiring Feeds) ===
+    # === GENERATE COMMODITY-BASED RECOMMENDATIONS ===
+    buy_recs, avoid_recs = get_commodity_action(macro_data)
+
+    # === 7. NEWS & SCHEME RADAR ===
     feeds = [
         "https://pib.gov.in/rssfeed.aspx", "https://www.rbi.org.in/scripts/notifications/rss.xml",
         "https://www.sebi.gov.in/content/sebi_news/rss_sebi.xml", "https://www.finmin.nic.in/rss.xml",
@@ -238,7 +288,6 @@ try:
         "https://news.google.com/rss/search?q=PM+Gati+Shakti+OR+National+Infrastructure+OR+Bharatmala+when:7d&hl=en-IN&gl=IN&ceid=IN:en",
         "https://news.google.com/rss/search?q=EV+Policy+FAME+OR+Digital+India+OR+UPI+OR+PM+Awas+when:7d&hl=en-IN&gl=IN&ceid=IN:en",
         "https://news.google.com/rss/search?q=won+contract+OR+received+order+OR+bagged+order+OR+expansion+plan+OR+capex+when:3d&hl=en-IN&gl=IN&ceid=IN:en",
-        # === NAUKRI/HIRING & PROFIT TRACKER (The "Future Growth" Feed) ===
         "https://news.google.com/rss/search?q=quarterly+results+OR+net+profit+OR+hiring+OR+layoffs+OR+expansion+when:1d&hl=en-IN&gl=IN&ceid=IN:en",
         "https://news.google.com/rss/search?q=company+expansion+OR+new+plant+OR+capacity+increase+when:3d&hl=en-IN&gl=IN&ceid=IN:en"
     ]
@@ -263,7 +312,6 @@ try:
             if "fii" in t or "dii" in t: institutional_alerts.append(f"🔵 {sent} {e.title}")
             elif "rbi" in t or "sebi" in t or "budget" in t: policy_alerts.append(f"🏛️ {sent} {e.title}")
             elif any(k in t for k in ["usfda","fda","nppa","drug price","pharma"]): pharma_alerts.append(f"💊 {sent} {e.title}")
-            # === HIRING & PROFIT DETECTOR ===
             elif any(kw in t for kw in ["hiring", "layoffs", "quarterly results", "net profit", "expansion"]):
                 if "layoff" in t or "loss" in t or "profit fall" in t:
                     hiring_alerts.append(f"🔴 BEARISH (Trouble): {e.title[:60]}...")
@@ -285,7 +333,14 @@ try:
 
     news_alerts, policy_alerts, institutional_alerts, pharma_alerts, scheme_alerts, contract_alerts, hiring_alerts = [list(dict.fromkeys(x))[:4] for x in [news_alerts, policy_alerts, institutional_alerts, pharma_alerts, scheme_alerts, contract_alerts, hiring_alerts]]
 
-    # === 7. FORMAT MESSAGE (Full Detail with All Sections + RSI + Sweep + 2% Rule) ===
+    # === RBI RATE HIKE DETECTOR ===
+    rbi_rate_hike = False
+    for alert in policy_alerts:
+        if "repo rate" in alert.lower() or "rate hike" in alert.lower():
+            rbi_rate_hike = True
+            break
+
+    # === 8. FORMAT MESSAGE ===
     header = "📅 WEEKEND BRIEFING" if is_weekend else "🔥 ULTIMATE DESI DTRADER"
     msg = f"<b>{header}</b> ({datetime.datetime.now().strftime('%d-%b %I:%M %p')})\n\n"
     
@@ -314,6 +369,19 @@ try:
     if impact_lines:
         msg += "<b>🌊 COMMODITY IMPACT:</b>\n" + "\n".join(impact_lines) + "\n\n"
     
+    # === COMMODITY-BASED RECOMMENDATIONS ===
+    if buy_recs:
+        msg += "<b>✅ HAATH DAALO (BUY Recommendations):</b>\n"
+        for name, symbol, reason in buy_recs[:5]:
+            msg += f"• {name} ({symbol}) → {reason}\n"
+        msg += "\n"
+
+    if avoid_recs:
+        msg += "<b>❌ HAATH MAT DAALO (AVOID Warnings):</b>\n"
+        for name, symbol, reason in avoid_recs[:5]:
+            msg += f"• {name} ({symbol}) → {reason}\n"
+        msg += "\n"
+
     if contract_alerts:
         msg += "<b>🏗️ CONTRACTS/EXPANSION:</b>\n" + "\n".join(contract_alerts) + "\n\n"
     
@@ -334,6 +402,14 @@ try:
     
     if institutional_alerts:
         msg += "<b>🔵 FII/DII:</b>\n" + "\n".join(institutional_alerts) + "\n\n"
+
+    # === RBI RATE HIKE ALERT ===
+    if rbi_rate_hike:
+        msg += "<b>⚠️ RBI RATE HIKE ALERT:</b>\n"
+        msg += "• Banking stocks (HDFC, ICICI, SBI) mein thoda RUKO\n"
+        msg += "• Auto sector (Tata Motors, M&M) par negative asar\n"
+        msg += "• IT sector (TCS, Infosys) safe hai\n"
+        msg += "• Housing finance companies se BACHO\n\n"
     
     msg += "<b>💡 RULE:</b> Sirf CNC Delivery. Max ₹10k/trade. SL-M Mandatory. No Hope Trading.\n"
     msg += "<b>📊 RSI Rule:</b> 45-55 = Sideways (NO TRADE). 55+ = Tezi (BUY safe). 45- = Mandi (AVOID).\n"
