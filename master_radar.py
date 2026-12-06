@@ -55,8 +55,6 @@ def get_stock_data(symbol):
         if isinstance(df.columns, pd.MultiIndex): df.columns = df.columns.get_level_values(0)
         
         cp = round(float(df['Close'].iloc[-1]), 2)
-        
-        # === FIX 1: STRICT BUDGET FILTER ===
         if cp > 1500: return None
         
         sma20 = round(float(df['Close'].rolling(20).mean().iloc[-1]), 2)
@@ -152,7 +150,6 @@ def get_commodity_action(macro_data):
         if name == "GOLD" and change > 2:
             buy_stocks.append(("Rajesh Export", "RAJESHEXPO", f"Gold +{change}% UP"))
             buy_stocks.append(("Senco", "SENCO", f"Gold +{change}% UP"))
-            buy_stocks.append(("Titan", "TITAN", f"Gold +{change}% UP (Expensive)"))
         if name == "SILVER" and change > 2:
             buy_stocks.append(("Tata Steel", "TATASTEEL", f"Silver +{change}% UP"))
             buy_stocks.append(("Vedanta", "VEDL", f"Silver +{change}% UP"))
@@ -161,11 +158,11 @@ def get_commodity_action(macro_data):
             buy_stocks.append(("Hindalco", "HINDALCO", f"Copper +{change}% UP"))
             buy_stocks.append(("Vedanta", "VEDL", f"Copper +{change}% UP"))
         if name == "CRUDE_OIL" and change > 2:
-            avoid_stocks.append(("Asian Paints", "ASIANPAINT", f"Crude +{change}% UP (Cost badhega)"))
-            avoid_stocks.append(("IndiGo", "INDIGO", f"Crude +{change}% UP (Fuel mehnga)"))
+            avoid_stocks.append(("Asian Paints", "ASIANPAINT", f"Crude +{change}% UP"))
+            avoid_stocks.append(("IndiGo", "INDIGO", f"Crude +{change}% UP"))
             avoid_stocks.append(("MRF", "MRF", f"Crude +{change}% UP"))
         elif name == "CRUDE_OIL" and change < -2:
-            buy_stocks.append(("Asian Paints", "ASIANPAINT", f"Crude {change}% DOWN (Cost kam)"))
+            buy_stocks.append(("Asian Paints", "ASIANPAINT", f"Crude {change}% DOWN"))
             buy_stocks.append(("IndiGo", "INDIGO", f"Crude {change}% DOWN"))
         if name == "SUGAR" and change < -2:
             avoid_stocks.append(("Balrampur Chini", "BALRAMCHIN", f"Sugar {change}% DOWN"))
@@ -184,7 +181,7 @@ def get_commodity_action(macro_data):
             buy_stocks.append(("Infosys", "INFY", f"Rupee kamzor, dollar kamai badhegi"))
     return buy_stocks, avoid_stocks
 
-# === 5. SECTOR MAPPER + SAFE COMBO (FIX 2) ===
+# === 5. SECTOR MAPPER + SAFE COMBO ===
 SECTOR_MAP = {
     "BANK": ["HDFCBANK","ICICIBANK","SBIN","PNB","CANBK","UCOBANK","BANKBARODA","YESBANK"],
     "METAL": ["TATASTEEL","JSWSTEEL","SAIL","NMDC","HINDALCO","VEDL"],
@@ -225,7 +222,7 @@ def find_safe_combo(picks):
 
 # === 6. MAIN EXECUTION ===
 try:
-    print("🔄 Starting Ultimate Desi DTrader (Fixed Version)...")
+    print("🔄 Starting Ultimate Desi DTrader (Sector Display Fixed)...")
     is_weekend = datetime.datetime.now().weekday() >= 5
 
     base_stocks = {
@@ -362,33 +359,36 @@ try:
             rbi_rate_hike = True
             break
 
-    # === 9. FORMAT MESSAGE (FIX 3: Smart Money First) ===
+    # === 9. FORMAT MESSAGE (SECTOR NAME ADDED) ===
     header = "📅 WEEKEND BRIEFING" if is_weekend else "🔥 ULTIMATE DESI DTRADER"
     msg = f"<b>{header}</b> ({datetime.datetime.now().strftime('%d-%b %I:%M %p')})\n\n"
     
     if not df_stocks.empty:
-        # BUY/ADD - Smart Money FIRST
+        # BUY/ADD - Smart Money FIRST with SECTOR
         buy_df = df_stocks[df_stocks["Signal"] == "BUY/ADD"]
         if not buy_df.empty:
             buy_sorted = buy_df.sort_values(by=['Stealth', 'RSI'], ascending=[False, False])
             msg += "<b>🟢 BUY/ADD (Chadhta Suraj) — Smart Money Pehle:</b>\n\n"
             for _, r in buy_sorted.iterrows():
+                sector = get_sector(r['Name'])  # SECTOR NAME
                 qty_text = f"📦 For ₹2k Profit: Buy <b>{r['SharesForTarget']}</b> Shares (Max Loss: ₹{r['MaxLoss']})" if r['SharesForTarget'] > 0 else ""
                 qty_2pct = f"🛡️ 2% Rule: <b>{r['Shares2Pct']}</b> Shares (Max Risk ₹1000)" if r['Shares2Pct'] > 0 else ""
                 sweep_text = f" | {r['Sweep']}" if r['Sweep'] else ""
-                msg += f"• <b>{r['Name']}</b> @ ₹{r['Price']} | {r['Pattern']} | {r['Stealth']}{sweep_text}\n"
+                # SECTOR ADDED HERE
+                msg += f"• <b>{r['Name']}</b> ({sector}) @ ₹{r['Price']} | {r['Pattern']} | {r['Stealth']}{sweep_text}\n"
                 msg += f"  🎯 T: ₹{r['Target']} | 🛑 SL: ₹{r['SL']} | 📊 WR: {r['WinRate']}\n"
                 msg += f"  📈 RSI: {r['RSI']} {r['RSI_Status']}\n"
                 if qty_text: msg += f"  {qty_text}\n"
                 if qty_2pct: msg += f"  {qty_2pct}\n"
                 msg += f"  🔗 <a href='https://www.screener.in/company/{r['Name']}/'>Screener</a>\n\n"
         
-        # SELL/AVOID
+        # SELL/AVOID with SECTOR
         sell_df = df_stocks[df_stocks["Signal"] == "SELL/AVOID"]
         if not sell_df.empty:
             msg += "<b>🔴 SELL/AVOID:</b>\n\n"
             for _, r in sell_df.iterrows():
-                msg += f"• <b>{r['Name']}</b> @ ₹{r['Price']} | {r['Pattern']} | RSI: {r['RSI']} ⚠️\n"
+                sector = get_sector(r['Name'])  # SECTOR NAME
+                msg += f"• <b>{r['Name']}</b> ({sector}) @ ₹{r['Price']} | {r['Pattern']} | RSI: {r['RSI']} ⚠️\n"
                 msg += f"  🛑 SL: ₹{r['SL']} | 📦 For ₹2k Profit: {r['SharesForTarget']} Shares\n\n"
     else:
         msg += "<b>⚠️ Data Fetch Issue:</b> Temporary glitch. Macro/Scheme data niche dekhein.\n\n"
